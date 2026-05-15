@@ -272,38 +272,44 @@ function applyStatusEffectRuntimeShape(effect) {
   if (!effect || typeof effect !== "object") return effect;
 
   var existingKind = String(effect.kind || effect.type || "").toLowerCase();
-  if (
+  var hasKnownKind =
     existingKind === "dot" ||
     existingKind === "hot" ||
     existingKind === "stun" ||
     existingKind === "root" ||
     existingKind === "silence" ||
     existingKind === "slow" ||
-    existingKind === "shield"
-  ) {
-    if (!Number(effect.tickPower || effect.tick_power || 0)) {
-      var rtKeep = resolveRuntimeFields(effect);
-      effect.tickPower = rtKeep.tickPower;
-      effect.tick_power = rtKeep.tickPower;
-      effect.tickIntervalSeconds = rtKeep.tickIntervalSeconds;
-      effect.tick_interval_seconds = rtKeep.tickIntervalSeconds;
-      effect.tickMs = Math.max(100, Math.floor(rtKeep.tickIntervalSeconds * 1000));
-    }
-    return effect;
+    existingKind === "shield";
+
+  // Всегда вызываем resolveRuntimeFields для заполнения tickPower и других полей
+  var runtime = resolveRuntimeFields(effect);
+  
+  // Если есть известный kind, но нет tickPower, заполняем его из runtime
+  if (hasKnownKind && !Number(effect.tickPower || effect.tick_power || 0)) {
+    effect.tickPower = runtime.tickPower;
+    effect.tick_power = runtime.tickPower;
+    effect.tickIntervalSeconds = runtime.tickIntervalSeconds;
+    effect.tick_interval_seconds = runtime.tickIntervalSeconds;
+    effect.tickMs = Math.max(100, Math.floor(runtime.tickIntervalSeconds * 1000));
+  } else if (!hasKnownKind) {
+    // Если kind ещё не установлен, применяем все поля из runtime
+    effect.kind = runtime.kind;
+    effect.type = runtime.kind;
+    effect.tickPower = runtime.tickPower;
+    effect.tick_power = runtime.tickPower;
+    effect.tickIntervalSeconds = runtime.tickIntervalSeconds;
+    effect.tick_interval_seconds = runtime.tickIntervalSeconds;
+    effect.tickMs = Math.max(100, Math.floor(runtime.tickIntervalSeconds * 1000) || 1000);
+    effect.damageType = runtime.damageType;
+    effect.damage_type = runtime.damageType;
+    effect.isPeriodic = runtime.isPeriodic;
+    effect.is_periodic = runtime.isPeriodic;
   }
 
-  var runtime = resolveRuntimeFields(effect);
-  effect.kind = runtime.kind;
-  effect.type = runtime.kind;
-  effect.tickPower = runtime.tickPower;
-  effect.tick_power = runtime.tickPower;
-  effect.tickIntervalSeconds = runtime.tickIntervalSeconds;
-  effect.tick_interval_seconds = runtime.tickIntervalSeconds;
-  effect.tickMs = Math.max(100, Math.floor(runtime.tickIntervalSeconds * 1000) || 1000);
-  effect.damageType = runtime.damageType;
-  effect.damage_type = runtime.damageType;
-  effect.isPeriodic = runtime.isPeriodic;
-  effect.is_periodic = runtime.isPeriodic;
+  // Убеждаемся, что tickMs всегда установлен для периодических эффектов
+  if ((effect.kind === "dot" || effect.kind === "hot") && !effect.tickMs) {
+    effect.tickMs = Math.max(100, Math.floor((effect.tickIntervalSeconds || 1) * 1000));
+  }
 
   var payload = resolveEffectPayload(effect);
   if (payload && Object.keys(payload).length) {
@@ -318,7 +324,14 @@ function isPeriodicStatusEffect(effect) {
   if (!effect || typeof effect !== "object") return false;
   var kind = String(effect.kind || effect.type || "").toLowerCase();
   if (kind === "dot" || kind === "hot") {
-    return Number(effect.tickPower || effect.tick_power || 0) > 0;
+    return true;
+  }
+  // Также проверяем payload на наличие dot/hot секций, даже если kind ещё не установлен
+  var payload = resolveEffectPayload(effect);
+  var dotSection = getStatusPayloadSection(payload, DOT_SECTION_KEYS);
+  var hotSection = getStatusPayloadSection(payload, HOT_SECTION_KEYS);
+  if (Object.keys(dotSection).length || Object.keys(hotSection).length) {
+    return true;
   }
   return false;
 }
